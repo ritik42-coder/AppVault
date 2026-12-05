@@ -1,0 +1,71 @@
+name: Build AppVault APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find and unzip the project
+        run: |
+          set -e
+          if [ -f settings.gradle.kts ] || [ -f settings.gradle ]; then
+            ROOT="$PWD"
+          else
+            ZIP=$(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*' | head -n 1)
+            if [ -z "$ZIP" ]; then echo "No project ZIP found in the repo"; exit 1; fi
+            echo "Using $ZIP"
+            rm -rf "$RUNNER_TEMP/proj" && mkdir -p "$RUNNER_TEMP/proj"
+            unzip -q -o "$ZIP" -d "$RUNNER_TEMP/proj"
+            SETTINGS=$(find "$RUNNER_TEMP/proj" -name 'settings.gradle*' -not -path '*/node_modules/*' | head -n 1)
+            if [ -z "$SETTINGS" ]; then echo "settings.gradle(.kts) not found in ZIP"; exit 1; fi
+            ROOT=$(dirname "$SETTINGS")
+          fi
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Accept SDK licenses (preinstalled SDK)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKM" ]; then SDKM=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1); fi
+          yes | "$SDKM" --licenses > /dev/null || true
+
+      - name: Build release APK
+        working-directory: ${{ env.ROOT }}
+        run: gradle --no-daemon assembleRelease -Pvc=${{ github.run_number }}
+
+      - name: Name the APK
+        run: |
+          APK=$(find "$ROOT/app/build/outputs/apk/release" -name '*.apk' | head -n 1)
+          cp "$APK" "$RUNNER_TEMP/AppVault-1.${{ github.run_number }}.apk"
+          echo "APK_PATH=$RUNNER_TEMP/AppVault-1.${{ github.run_number }}.apk" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppVault-apk
+          path: ${{ env.APK_PATH }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.${{ github.run_number }}" "$APK_PATH" \
+            --title "AppVault 1.${{ github.run_number }}" \
+            --notes "Build #${{ github.run_number }} — ${{ github.event.head_commit.message || 'manual run' }}" \
+            --target "${{ github.sha }}"
