@@ -1,0 +1,11 @@
+{
+  "users": ["friend-username-1", "friend-username-2"],
+  "apps": {
+    "friend-username-1/some-repo-name": {
+      "displayName": "Nice App Name",
+      "icon": "https://raw.githubusercontent.com/friend-username-1/some-repo-name/main/icon.png",
+      "category": "Tools",
+      "shortDescription": "One line shown in the list"
+    }
+  }
+}
